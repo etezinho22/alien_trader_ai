@@ -1,46 +1,103 @@
+
 name: Build ALIEN TRADER AI APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Compilar aplicativo Android
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Baixar arquivos do GitHub
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      # 2. Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android
-        uses: android-actions/setup-android@v3
+      # 3. Configurar licenças e SDK Android
+      - name: Configurar Android SDK
+        shell: bash
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f | head -n 1)"
 
-      - name: Preparar Gradle
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERRO: SDKMANAGER não encontrado"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      # 4. Preparar Gradle
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      # 5. Extrair projeto ZIP
       - name: Extrair projeto
+        shell: bash
         run: |
-          mkdir projeto
-          unzip -q *.zip -d projeto
+          mkdir -p projeto
 
+          ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERRO: Arquivo ZIP não encontrado"
+            exit 1
+          fi
+
+          unzip -q "$ZIP_FILE" -d projeto
+
+          echo "Arquivos extraídos:"
+          find projeto -maxdepth 3 -type f | head -50
+
+      # 6. Localizar projeto Android
+      - name: Localizar projeto
+        shell: bash
+        run: |
+          SETTINGS=$(find projeto -name settings.gradle.kts -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERRO: settings.gradle.kts não encontrado"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          echo "Projeto encontrado: $PROJECT_DIR"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      # 7. Compilar aplicativo
       - name: Compilar APK
         run: |
-          PROJECT=$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          cd "$PROJECT"
-          gradle assembleDebug
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
 
-      - name: Disponibilizar APK
+      # 8. Disponibilizar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ALIEN-TRADER-AI
-          path: projeto/**/app/build/outputs/apk/debug/app-debug.apk
+          name: ALIEN-TRADER-AI-ANDROID
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
           
