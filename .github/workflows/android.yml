@@ -1,0 +1,46 @@
+name: Build ALIEN TRADER AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extrair projeto
+        run: |
+          mkdir projeto
+          unzip -q *.zip -d projeto
+
+      - name: Compilar APK
+        run: |
+          PROJECT=$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          cd "$PROJECT"
+          gradle assembleDebug
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-TRADER-AI
+          path: projeto/**/app/build/outputs/apk/debug/app-debug.apk
+          
